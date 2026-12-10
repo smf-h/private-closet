@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useRegisterSW } from 'virtual:pwa-register/react'
-import { Archive, ArrowDownToLine, ArrowRight, ArrowUpFromLine, Check, ChevronRight, CircleHelp, Download, Expand, HardDrive, Heart, Images, Leaf, LoaderCircle, LockKeyhole, Plus, ShieldCheck, Shirt, Smartphone, Trash2, WifiOff, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { Archive, ArrowDownToLine, ArrowRight, ArrowUpFromLine, Check, ChevronRight, CircleHelp, Download, Expand, HardDrive, Heart, Images, Leaf, LoaderCircle, LockKeyhole, Plus, Search, ShieldCheck, Shirt, Smartphone, Trash2, WifiOff, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { db, deleteOutfit, editNote, saveOutfits, KINDS, SEASONS, type Kind, type Season, type Outfit } from './db'
 import { MAX_BATCH, preparePhoto } from './images'
 import { createBackup, readBackup, restoreBackup, type BackupContents } from './backup'
@@ -132,6 +132,8 @@ export function App() {
   const [category, setCategory] = useState<string | null>(null)
   const [kind, setKind] = useState<Kind | null>(null)
   const [season, setSeason] = useState<Season | null>(null)
+  const [query, setQuery] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
   const [limit, setLimit] = useState(60)
   const [selected, setSelected] = useState<Outfit | null>(null)
   const [uploading, setUploading] = useState(false)
@@ -158,8 +160,10 @@ export function App() {
     onRegisterError: () => setSwError('离线资源暂未缓存成功，请联网重新打开页面后再试。'),
   })
   const categories = [...new Set((outfits ?? []).map(item => item.category))].sort((a, b) => a.localeCompare(b, 'zh-CN'))
+  const terms = query.normalize('NFKC').toLowerCase().trim().split(/\s+/u).filter(Boolean)
   const filtered = (outfits ?? []).filter(item =>
-    (category === null || item.category === category) && (kind === null || item.kind === kind) && (season === null || item.seasons.includes(season)))
+    (category === null || item.category === category) && (kind === null || item.kind === kind) && (season === null || item.seasons.includes(season)) &&
+    terms.every(term => item.note.normalize('NFKC').toLowerCase().includes(term)))
   const totalBytes = (outfits ?? []).reduce((sum, outfit) => sum + outfit.bytes, 0)
   const backedUp = values.backupRevision !== undefined && values.backupRevision === (values.revision ?? '')
   const filename = backup ? `私享衣橱备份-${backup.exportedAt.slice(0, 10)}.zip` : ''
@@ -199,7 +203,7 @@ export function App() {
   }
 
   const switchTab = (next: Tab) => { setTab(next); window.scrollTo({ top: 0, behavior: 'instant' }) }
-  const clearFilters = () => { setCategory(null); setKind(null); setSeason(null); setLimit(60) }
+  const clearFilters = () => { setCategory(null); setKind(null); setSeason(null); setQuery(''); setLimit(60) }
   const add = () => { setStaged([]); setUploadNote(''); setUploadCategory(category ?? '日常'); setUploadKind(kind ?? 'outfit'); setUploadSeasons(season ? [season] : []); setUploading(true) }
   const choosePhotos = (files: File[]) => perform(async () => {
     if (files.length > MAX_BATCH) throw new Error(`一次最多添加 ${MAX_BATCH} 张，请分批选择。`)
@@ -226,7 +230,7 @@ export function App() {
         <button className={tab === 'help' ? 'active' : ''} onClick={() => switchTab('help')}><CircleHelp size={19} />使用小贴士</button>
       </nav>
       <div className="sidebar-note"><div className="note-icon"><LockKeyhole size={18} /></div><strong>只属于你的衣橱</strong><p>照片留在这台设备上，<br />美好由自己珍藏。</p><button onClick={() => switchTab('backup')}>记得为美好备份 <ArrowRight size={14} /></button></div>
-      <div className="sidebar-footer"><Leaf size={14} />轻轻记录，慢慢喜欢。<span>本地私藏 · 1.1</span></div>
+      <div className="sidebar-footer"><Leaf size={14} />轻轻记录，慢慢喜欢。<span>本地私藏 · 1.2</span></div>
     </aside>
 
     <div className="main-shell"><header className="topbar"><span className="desktop-breadcrumb">我的小天地 <ChevronRight size={13} /> {tab === 'closet' ? '我的穿搭' : tab === 'backup' ? '备份与恢复' : '使用小贴士'}</span><span className="mobile-brand"><Shirt size={21} />私享衣橱</span><span className="local-badge">{online ? <LockKeyhole size={13} /> : <WifiOff size={13} />}{online ? '照片仅存本机' : '正在离线使用'}</span></header>
@@ -234,11 +238,16 @@ export function App() {
         {(needRefresh || swError) && <div className="info-banner">{swError || '衣橱有新版本，保存好当前编辑后即可更新。'}{needRefresh && <button disabled={Boolean(busy) || uploading || Boolean(selected) || Boolean(incoming)} onClick={() => updateServiceWorker(true)}>更新应用</button>}</div>}
         {tab === 'closet' && <><div className="page-heading"><div><p className="eyebrow">一日一搭，一点喜欢</p><h1>我的穿搭<span className="heading-dot">.</span></h1><p className="subtitle">把喜欢的搭配，留给下一次出门的自己。</p></div><button className="button primary add-desktop" onClick={add} disabled={Boolean(busy)}><Plus size={18} />记录新穿搭</button></div>
           <section className="intro-strip"><span className="intro-symbol"><Heart size={22} strokeWidth={1.4} /></span><div><strong>你的风格，值得被收藏。</strong><p>逛街时找灵感，出门前翻一翻，每一身都有迹可循。</p></div><span className="intro-flower" aria-hidden="true">✳</span></section>
+          <form className="closet-search" role="search" aria-label="备注搜索" onSubmit={event => event.preventDefault()}>
+            <Search size={18} aria-hidden="true" /><input ref={searchRef} type="search" aria-label="搜索备注" placeholder="搜索备注，如：白色 针织衫" value={query} maxLength={200} enterKeyHint="search" autoComplete="off" onChange={event => { setQuery(event.target.value); setLimit(60) }} />
+            {query && <button type="button" className="icon-button" aria-label="清空搜索" onClick={() => { setQuery(''); setLimit(60); searchRef.current?.focus() }}><X size={17} /></button>}
+          </form>
+          <div className="search-summary"><span>只搜索备注 · 多个关键词用空格分开</span>{terms.length > 0 && <span role="status" aria-live="polite">找到 {filtered.length} 条记录</span>}</div>
           <section className="record-filters" aria-label="类型与季节筛选"><div className="filter-row" role="group" aria-label="按类型筛选"><span className="filter-row-label">类型</span><button aria-pressed={kind === null} className={kind === null ? 'selected' : ''} onClick={() => { setKind(null); setLimit(60) }}>全部类型</button>{KINDS.map(option => <button key={option.value} aria-pressed={kind === option.value} className={kind === option.value ? 'selected' : ''} onClick={() => { setKind(option.value); setLimit(60) }}>{option.label}</button>)}</div>
             <div className="filter-row" role="group" aria-label="按季节筛选"><span className="filter-row-label">季节</span><button aria-pressed={season === null} className={season === null ? 'selected' : ''} onClick={() => { setSeason(null); setLimit(60) }}>全部季节</button>{SEASONS.map(item => <button key={item} aria-pressed={season === item} className={season === item ? 'selected' : ''} onClick={() => { setSeason(item); setLimit(60) }}>{item}</button>)}</div>
           </section>
           <div className="collection-toolbar"><div className="category-filters" aria-label="按分类筛选">{[null, ...categories].map(item => <button key={item === null ? 'all' : `category:${item}`} aria-pressed={category === item} className={category === item ? 'selected' : ''} onClick={() => { setCategory(item); setLimit(60) }}>{item ?? '全部'}{item === null && <span>{outfits?.length ?? 0}</span>}</button>)}</div><span className="sort-label">最新收录在前</span></div>
-          {!outfits ? <div className="empty-state"><LoaderCircle className="spin" size={24} /><p>正在打开你的衣橱…</p></div> : filtered.length === 0 && outfits.length > 0 ? <section className="empty-state filter-empty"><Shirt size={36} strokeWidth={1} /><h2>这个组合里，还没有记录</h2><p>换个类型、季节或分类，看看其他喜欢的衣服。</p><button className="button secondary" onClick={clearFilters}>清除筛选，查看全部</button></section> : filtered.length === 0 ? <section className="empty-state"><span className="empty-kicker">从一张喜欢的照片开始</span><EmptyIllustration /><h2>让今天的穿搭，成为明天的灵感</h2><p>添加一张穿搭照片，记下搭配的小心思。<br />属于你的风格日记，就从这里开始。</p><button className="button primary" onClick={add} disabled={Boolean(busy)}><Plus size={18} />添加第一张穿搭</button><span className="empty-privacy"><ShieldCheck size={14} />无需注册 · 不上传云端 · 离线也能看</span></section>
+          {!outfits ? <div className="empty-state"><LoaderCircle className="spin" size={24} /><p>正在打开你的衣橱…</p></div> : filtered.length === 0 && outfits.length > 0 ? <section className="empty-state filter-empty"><Shirt size={36} strokeWidth={1} /><h2>{terms.length > 0 ? '没有找到相关备注' : '这个组合里，还没有记录'}</h2><p>{terms.length > 0 ? '试试其他关键词，或放宽类型、季节和分类筛选。' : '换个类型、季节或分类，看看其他喜欢的衣服。'}</p><button className="button secondary" onClick={clearFilters}>清除筛选，查看全部</button></section> : filtered.length === 0 ? <section className="empty-state"><span className="empty-kicker">从一张喜欢的照片开始</span><EmptyIllustration /><h2>让今天的穿搭，成为明天的灵感</h2><p>添加一张穿搭照片，记下搭配的小心思。<br />属于你的风格日记，就从这里开始。</p><button className="button primary" onClick={add} disabled={Boolean(busy)}><Plus size={18} />添加第一张穿搭</button><span className="empty-privacy"><ShieldCheck size={14} />无需注册 · 不上传云端 · 离线也能看</span></section>
             : <><div className="photo-grid">{filtered.slice(0, limit).map(outfit => <PhotoCard key={outfit.id} outfit={outfit} open={() => setSelected(outfit)} />)}</div>{filtered.length > limit && <button className="button secondary load-more" onClick={() => setLimit(limit + 60)}>再看 60 张穿搭</button>}<p className="collection-end">— {filtered.length} 份属于自己的喜欢 —</p></>}
           <div className="bottom-tip"><Archive size={16} /><p>照片和备注只在本机。换手机、清理浏览器前，记得导出完整备份。</p><button onClick={() => switchTab('backup')}>去备份 <ArrowRight size={14} /></button></div>
           {Boolean(outfits?.length) && <button className="mobile-add button primary" aria-label="记录新穿搭" onClick={add} disabled={Boolean(busy)}><Plus size={23} />记录穿搭</button>}
@@ -271,6 +280,7 @@ export function App() {
           <div className="help-grid">{[
             ['01', '记下一份喜欢', '在「我的穿搭」点击添加照片，选择「单品」或「搭配」，勾选适合的春夏秋冬（可多选），再写备注、选分类。一次可选 12 张，共用这次填写的信息，保存后可分别修改。'],
             ['02', '按类型、季节与分类回看', '首页可以叠加筛选，例如「单品 + 秋 + 通勤」。点开照片，可以修改类型、季节、备注和分类。旧记录默认是「搭配」，季节暂未标记；可随时补上。'],
+            ['查找', '用备注找回一份喜欢', '搜索框只搜索备注。例如输入「白色 针织」，会找到备注中同时包含这两个词的记录，不区分英文字母大小写。搜索可以叠加类型、季节和分类筛选，离线也能使用。'],
             ['03', 'iPhone 照片也可以', '支持 JPG、PNG、WebP、HEIC / HEIF 静态照片，会按方向处理为 JPEG，并生成缩略图。保留最长边 1920 像素的浏览版本，原始相片请继续保留在系统相册。Live Photo 只保存静态画面。'],
             ['04', '没网也能翻衣橱', '首次联网打开并等待“离线资源已就绪”后，可离线查看、添加、编辑和备份。首次离线前，建议在主屏幕应用中打开一次，再开启飞行模式重新打开验证。'],
             ['05', '给美好留一份备份', '去「备份与恢复」生成 ZIP，再点击下载或存到「文件」。定期复制到电脑或其他安全位置。备份含处理后的所有照片、缩略图、备注、分类、类型与季节，不包含系统相册原始文件。'],

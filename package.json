@@ -1,6 +1,6 @@
 {
   "name": "closet",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "私享衣橱：只保存在本机的穿搭照片 PWA",
   "private": true,
   "scripts": {
